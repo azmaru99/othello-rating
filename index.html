@@ -124,6 +124,7 @@ var EXEC_URL = 'https://script.google.com/macros/s/AKfycbwGucmw2qns4ZT5PuCSX6HZW
   if (params.get('player')) route = playerPage(params.get('player'));
   else if (params.get('sheet')) route = staticPage('data/sheet/' + encodeURIComponent(safe(params.get('sheet'))) + '.json');
   else if (page === 'tournaments') route = staticPage('data/tournaments.json');
+  else if (page === 'monthly') route = staticPage('data/monthly/' + encodeURIComponent(params.get('month') || 'latest') + '.json');
   else if (page === 'stats') route = staticPage('data/stats/' + encodeURIComponent(params.get('year') || 'latest') + '.json');
   else route = staticPage('data/ranking.json');
 
