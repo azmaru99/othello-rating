@@ -154,7 +154,8 @@ function renderPlayerPage_(ctx) {
   if (years.length > 1) {
     const yLink = (y, label) => {
       const on = (y === year);
-      return '<a href="' + playerUrl(playerName, y) + '" target="_top" style="'
+      const href = playerUrl(playerName, y);
+      return '<a class="ylink" href="' + href + '" data-href="' + href + '" target="_top" style="'
         + 'display:inline-block;margin:0 6px 6px 0;padding:3px 10px;border-radius:4px;text-decoration:none;font-size:13px;'
         + (on ? 'background:#0f5132;color:#fff;' : 'background:#fff;color:#0f5132;border:1px solid #cfe0d5;')
         + '">' + label + '</a>';
@@ -166,6 +167,11 @@ function renderPlayerPage_(ctx) {
 
   // レーティング推移のグラフ（選択中の年の分）
   html += buildRatingChart_(games);
+
+  // 対戦相手で絞り込む欄（打ち込むと、その人との対局だけが表に残り、対戦成績が出る）
+  html += '<input type="search" id="oppq" placeholder="対戦相手の名前で絞り込み（例：中島）" autocomplete="off">'
+    + '<div id="oppsum" style="display:none;margin:-4px 0 10px;padding:8px 10px;border-radius:4px;'
+    + 'background:#eaf5ee;color:#0f5132;font-size:13px;font-weight:600;"></div>';
 
   html += '<div class="card"><table><thead><tr>'
     + '<th>対戦日</th><th>大会名</th><th>対戦相手</th><th>結果</th><th>レート</th>'
@@ -179,7 +185,8 @@ function renderPlayerPage_(ctx) {
       ? '<span class="sub">' + esc(g.sheetName) + '</span>'
       : '<a class="pl" href="' + archiveUrl(g.sheetName) + '" target="_blank">'
         + esc(String(g.sheetName).replace(/_\d{8}_\d{4}(_\d+)?$/, '')) + '</a>';
-    html += '<tr style="background:' + bg + ';">'
+    html += '<tr style="background:' + bg + ';" data-opp="' + esc(String(g.oppName || '').replace(/[\s\u3000]+/g, ''))
+      + '" data-oppname="' + esc(g.oppName) + '" data-sym="' + esc(g.symbol) + '">'
       + '<td>' + esc(g.date || '—') + '</td>'
       + '<td class="name">' + tournamentCell + '</td>'
       + '<td class="name"><a class="op" href="' + playerUrl(g.oppName) + '" target="_blank">'
@@ -190,6 +197,28 @@ function renderPlayerPage_(ctx) {
       + '</tr>';
   });
 
-  html += '</tbody></table></div></div>';
+  const periodLabel = (year === 'all') ? '全期間' : year + '年';
+  html += '</tbody></table></div></div>'
+    + '<script>(function(){'
+    + 'var q=document.getElementById("oppq");if(!q)return;'
+    + 'var rows=document.querySelectorAll("tr[data-opp]"),sum=document.getElementById("oppsum"),'
+    + 'ys=document.querySelectorAll("a.ylink");'
+    + 'function n(s){return String(s||"").replace(/[\\s\\u3000]+/g,"");}'
+    + 'function run(){var v=n(q.value),w=0,l=0,d=0,c=0,who={};'
+    + 'for(var i=0;i<rows.length;i++){var r=rows[i],ok=!v||r.getAttribute("data-opp").indexOf(v)>=0;'
+    + 'r.style.display=ok?"":"none";if(ok&&v){c++;who[r.getAttribute("data-oppname")]=1;'
+    + 'var s=r.getAttribute("data-sym");if(s==="○")w++;else if(s==="×")l++;else d++;}}'
+    + 'if(!v){sum.style.display="none";}else{var nm=Object.keys(who);sum.style.display="block";'
+    + 'sum.textContent=c===0?"' + periodLabel + 'に該当する対局はありません（年のボタンで「全年」にすると全期間から探せます）"'
+    + ':(nm.length===1?nm[0]+" さんとの対戦成績（' + periodLabel + '）：":nm.length+"人との対戦成績（' + periodLabel + '）：")'
+    + '+w+"勝"+l+"敗"+d+"分（"+c+"局）";}'
+    + 'for(var j=0;j<ys.length;j++){var h=ys[j].getAttribute("data-href");'
+    + 'ys[j].href=v?h+"&opp="+encodeURIComponent(q.value.trim()):h;}}'
+    + 'q.addEventListener("input",run);'
+    + 'function init(x){if(x)q.value=x;run();}'
+    + 'try{if(window.google&&google.script&&google.script.url){'
+    + 'google.script.url.getLocation(function(l){init((l.parameter||{}).opp||"");});return;}}catch(e){}'
+    + 'try{init(new URLSearchParams(location.search).get("opp")||"");}catch(e){run();}'
+    + '})();</script>';
   return html;
 }
