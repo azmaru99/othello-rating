@@ -168,6 +168,88 @@ function renderPlayerPage_(ctx) {
   // レーティング推移のグラフ（選択中の年の分）
   html += buildRatingChart_(games);
 
+  // ---- この選手の記録（選択中の期間の対局から作る） ----
+  const tCell = g => g.legacy
+    ? '<span class="sub">' + esc(g.sheetName) + '</span>'
+    : '<a class="pl" href="' + archiveUrl(g.sheetName) + '" target="_blank">'
+      + esc(String(g.sheetName).replace(/_\d{8}_\d{4}(_\d+)?$/, '')) + '</a>';
+  const oppCell = (name, r) => '<a class="op" href="' + playerUrl(name) + '" target="_blank">' + esc(name) + '</a>'
+    + (r === '' || r === undefined || r === null ? '' : '<br><span class="sub">' + esc(r) + '</span>');
+  const upsetsFor = [], upsetsAgainst = [];
+  games.forEach(g => {
+    const oppR = Number(g.oppRating);
+    if (g.oppRating === '' || g.oppRating === null || isNaN(oppR)) return;
+    const before = g.rating - g.delta;
+    if (g.symbol === '○' && oppR > before) upsetsFor.push({ g: g, before: before, gap: oppR - before });
+    if (g.symbol === '×' && oppR < before) upsetsAgainst.push({ g: g, before: before, gap: before - oppR });
+  });
+  upsetsFor.sort((a, b) => b.gap - a.gap);
+  upsetsAgainst.sort((a, b) => b.gap - a.gap);
+
+  // 連勝・連敗（引き分けで途切れる）
+  const runsOf = sym => {
+    const out = [];
+    let len = 0, from = null, to = null;
+    const close = () => { if (len >= 2) out.push({ len: len, from: from, to: to }); len = 0; };
+    games.forEach(g => {
+      if (g.symbol === sym) { if (len === 0) from = g; len++; to = g; } else close();
+    });
+    close();
+    return out.sort((a, b) => b.len - a.len || (a.to.date < b.to.date ? 1 : -1));
+  };
+  const winRuns = runsOf('○'), loseRuns = runsOf('×');
+
+  const upsetTable = (list, label) => {
+    if (list.length === 0) return '<div class="card" style="font-size:13px;color:#5b6f63;">この期間にはありません。</div>';
+    let h = '<div class="card"><table><thead><tr><th>順</th><th>対戦日</th><th>大会名</th><th>対戦相手</th>'
+      + '<th>自分のレート</th><th>' + label + '</th><th>増減</th></tr></thead><tbody>';
+    list.slice(0, 30).forEach((x, i) => {
+      const cls = x.g.delta >= 0 ? 'w' : 'l';
+      h += '<tr><td>' + (i + 1) + '</td><td>' + esc(x.g.date) + '</td>'
+        + '<td class="name">' + tCell(x.g) + '</td>'
+        + '<td class="name">' + oppCell(x.g.oppName, x.g.oppRating) + '</td>'
+        + '<td>' + x.before + '</td><td><b>' + x.gap + '</b></td>'
+        + '<td class="' + cls + '">' + (x.g.delta > 0 ? '+' : '') + x.g.delta + '</td></tr>';
+    });
+    return h + '</tbody></table></div>';
+  };
+  const runTable = (list, word, cls) => {
+    if (list.length === 0) return '<div class="card" style="font-size:13px;color:#5b6f63;">この期間には2' + word + '以上がありません。</div>';
+    let h = '<div class="card"><table><thead><tr><th>順</th><th>' + word + '</th><th>期間</th>'
+      + '<th>最初の大会</th><th>最後の大会</th></tr></thead><tbody>';
+    list.slice(0, 10).forEach((r, i) => {
+      const period = r.from.date === r.to.date ? esc(r.from.date) : esc(r.from.date) + ' 〜 ' + esc(r.to.date);
+      h += '<tr><td>' + (i + 1) + '</td><td class="' + cls + '">' + r.len + word + '</td><td>' + period + '</td>'
+        + '<td class="name">' + tCell(r.from) + '</td><td class="name">' + tCell(r.to) + '</td></tr>';
+    });
+    return h + '</tbody></table></div>';
+  };
+
+  // タブ（押すと中身が切り替わる）
+  const tabBtn = (id, label, on) => '<a href="#" class="ptab-btn" data-tab="' + id + '" style="'
+    + 'display:inline-block;margin:0 6px 6px 0;padding:5px 12px;border-radius:4px;text-decoration:none;font-size:13px;'
+    + (on ? 'background:#0f5132;color:#fff;' : 'background:#fff;color:#0f5132;border:1px solid #cfe0d5;')
+    + '">' + label + '</a>';
+  html += '<div style="margin:4px 0 10px;">'
+    + tabBtn('games', '対局一覧', true)
+    + tabBtn('up', '番狂わせ（' + upsetsFor.length + '）', false)
+    + tabBtn('down', '番狂わされ（' + upsetsAgainst.length + '）', false)
+    + tabBtn('run', '連勝・連敗', false)
+    + '</div>';
+
+  html += '<div class="ptab" data-tab="up" style="display:none;">'
+    + '<p style="font-size:12px;color:#5b6f63;margin:0 0 8px;">自分よりレートの高い相手に勝った対局です（差の大きい順）。</p>'
+    + upsetTable(upsetsFor, 'レート差') + '</div>';
+  html += '<div class="ptab" data-tab="down" style="display:none;">'
+    + '<p style="font-size:12px;color:#5b6f63;margin:0 0 8px;">自分よりレートの低い相手に負けた対局です（差の大きい順）。</p>'
+    + upsetTable(upsetsAgainst, 'レート差') + '</div>';
+  html += '<div class="ptab" data-tab="run" style="display:none;">'
+    + '<h2 class="sec">連勝</h2>' + runTable(winRuns, '連勝', 'w')
+    + '<h2 class="sec">連敗</h2>' + runTable(loseRuns, '連敗', 'l')
+    + '<p style="font-size:12px;color:#5b6f63;margin:8px 0 0;">大会をまたいで数えます。引き分けでも途切れます。</p></div>';
+
+  html += '<div class="ptab" data-tab="games">';
+
   // 対戦相手で絞り込む欄（打ち込むと、その人との対局だけが表に残り、対戦成績が出る）
   html += '<input type="search" id="oppq" placeholder="対戦相手の名前で絞り込み（例：中島）" autocomplete="off">'
     + '<div id="oppsum" style="display:none;margin:-4px 0 10px;padding:8px 10px;border-radius:4px;'
@@ -198,7 +280,15 @@ function renderPlayerPage_(ctx) {
   });
 
   const periodLabel = (year === 'all') ? '全期間' : year + '年';
-  html += '</tbody></table></div></div>'
+  html += '</tbody></table></div></div></div>'
+    + '<script>(function(){'
+    + 'var bs=document.querySelectorAll("a.ptab-btn"),ps=document.querySelectorAll("div.ptab");'
+    + 'function show(id){for(var i=0;i<ps.length;i++)ps[i].style.display=ps[i].getAttribute("data-tab")===id?"":"none";'
+    + 'for(var j=0;j<bs.length;j++){var on=bs[j].getAttribute("data-tab")===id;'
+    + 'bs[j].style.background=on?"#0f5132":"#fff";bs[j].style.color=on?"#fff":"#0f5132";'
+    + 'bs[j].style.border=on?"none":"1px solid #cfe0d5";}}'
+    + 'for(var k=0;k<bs.length;k++)bs[k].addEventListener("click",function(e){e.preventDefault();show(this.getAttribute("data-tab"));});'
+    + '})();</script>'
     + '<script>(function(){'
     + 'var q=document.getElementById("oppq");if(!q)return;'
     + 'var rows=document.querySelectorAll("tr[data-opp]"),sum=document.getElementById("oppsum"),'
